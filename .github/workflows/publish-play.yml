@@ -1,0 +1,242 @@
+name: Publish Android to Play
+
+# Builds a signed release AAB and uploads it to Play Console (internal track).
+# Preview/sideload APKs stay in build-android-apk.yml — do not upload those to Play.
+#
+# Required GitHub Actions secrets (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64      — base64 of upload-keystore.jks
+#   ANDROID_KEYSTORE_PASSWORD    — keystore password
+#   ANDROID_KEY_ALIAS            — key alias (e.g. upload)
+#   ANDROID_KEY_PASSWORD         — key password (often same as store password)
+#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — Play Console API service-account JSON
+#   GOOGLE_SERVICES_JSON         — contents of Firebase google-services.json (push alerts)
+#
+# Manual first: create the app in Play Console and complete the store listing
+# checklist so the packageName exists before the API upload can succeed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Play track
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+        default: internal
+      status:
+        description: Release status on the track
+        type: choice
+        options:
+          - draft
+          - completed
+        default: draft
+
+concurrency:
+  group: android-play-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-aab:
+    name: Signed AAB → Play
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+
+    env:
+      CI: "1"
+      EXPO_PUBLIC_API_URL: https://api.microsubtracker.tajbirhossain.com/api
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      # Play serves per-device splits from the AAB — keep default ABIs (do not pin arm64-only).
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify required secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            ANDROID_KEY_PASSWORD \
+            GOOGLE_PLAY_SERVICE_ACCOUNT_JSON \
+            GOOGLE_SERVICES_JSON
+          do
+            # indirect expansion without printing secret values
+            eval "val=\${$name}"
+            if [ -z "${val}" ]; then
+              echo "Missing secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the secrets listed at the top of this workflow, then re-run."
+            exit 1
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Cache Gradle deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-play-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            gradle-play-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Dedicated workflow run_number so Play versionCodes stay monotonic for this pipeline.
+      # Offset leaves room for any early manual Console uploads (versionCode 1..99).
+      - name: Set Android versionCode from CI run
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = 'app.json';
+          const app = JSON.parse(fs.readFileSync(path, 'utf8'));
+          const run = Number(process.env.GITHUB_RUN_NUMBER || '1');
+          if (!Number.isFinite(run) || run < 1) {
+            throw new Error(`Invalid GITHUB_RUN_NUMBER: ${process.env.GITHUB_RUN_NUMBER}`);
+          }
+          const code = 100 + run;
+          app.expo.android = app.expo.android || {};
+          app.expo.android.versionCode = code;
+          fs.writeFileSync(path, `${JSON.stringify(app, null, 2)}\n`);
+          console.log(`android.versionCode=${code} versionName=${app.expo.version}`);
+          NODE
+
+      - name: Write Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --clean --non-interactive
+
+      - name: Decode upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
+          ls -l android/app/upload-keystore.jks
+
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_PATH: android/app/upload-keystore.jks
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 scripts/ci/configure-android-signing.py
+
+      - name: Tune Gradle for CI
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          path = Path("android/gradle.properties")
+          text = path.read_text()
+          lines = [
+              line
+              for line in text.splitlines()
+              if not line.startswith("org.gradle.jvmargs=")
+              and not line.startswith("org.gradle.parallel=")
+              and not line.startswith("org.gradle.caching=")
+          ]
+          lines.extend(
+              [
+                  "org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+                  "org.gradle.parallel=true",
+                  "org.gradle.caching=true",
+                  "android.enableJetifier=true",
+              ]
+          )
+          path.write_text("\n".join(lines) + "\n")
+          PY
+
+      - name: Build release AAB
+        working-directory: android
+        env:
+          NODE_ENV: production
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew bundleRelease \
+            --no-daemon \
+            --build-cache \
+            --stacktrace \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalRelease \
+            -x testReleaseUnitTest \
+            | tee ../gradle-build.log
+
+      - name: Upload Gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-play-build-log
+          path: gradle-build.log
+          if-no-files-found: ignore
+
+      - name: Stage AAB
+        id: stage
+        run: |
+          set -euo pipefail
+          SRC="$(find android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          if [ -z "$SRC" ]; then
+            echo "AAB not found under android/app/build/outputs/bundle/release"
+            find android/app/build/outputs -type f -name '*.aab' || true
+            exit 1
+          fi
+          cp "$SRC" microsubtracker-play.aab
+          ls -lh microsubtracker-play.aab
+          echo "aab=microsubtracker-play.aab" >> "$GITHUB_OUTPUT"
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsubtracker-play-aab
+          path: microsubtracker-play.aab
+          if-no-files-found: error
+
+      - name: Upload AAB to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.tajbirhossain.microsubtracker
+          releaseFiles: microsubtracker-play.aab
+          tracks: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+          # First Console releases often need draft; flip to completed when ready to roll out.

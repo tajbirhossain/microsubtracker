@@ -34,6 +34,7 @@ type Props = {
     }
   ) => void;
   onOpenCancelGuide: (subscriptionId: string) => void;
+  onNotUsing: (subscriptionId: string) => void;
 };
 
 const CYCLES: BillingCycle[] = ['monthly', 'yearly', 'weekly'];
@@ -44,6 +45,7 @@ export function EditSubscriptionSheet({
   onClose,
   onSave,
   onOpenCancelGuide,
+  onNotUsing,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
@@ -127,6 +129,17 @@ export function EditSubscriptionSheet({
                         : '/mo'}
                   </Text>
                 </View>
+
+                <Pressable
+                  style={({ pressed }) => [styles.notUsing, pressed && styles.notUsingPressed]}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onClose();
+                    onNotUsing(subscription.id);
+                  }}>
+                  <Text style={styles.notUsingTitle}>Not using this anymore?</Text>
+                  <Text style={styles.notUsingBody}>Tap to mark it as cancelled. You can undo it.</Text>
+                </Pressable>
 
                 <Text style={styles.label}>Name</Text>
                 <TextInput
@@ -473,6 +486,26 @@ const styles = StyleSheet.create({
   },
   saveTextDisabled: {
     color: DashboardColors.textMuted,
+  },
+  notUsing: {
+    gap: 2,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,69,58,0.35)',
+    backgroundColor: DashboardColors.dangerSoft,
+  },
+  notUsingPressed: {
+    opacity: 0.7,
+  },
+  notUsingTitle: {
+    color: DashboardColors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  notUsingBody: {
+    color: DashboardColors.textSecondary,
+    fontSize: 13,
   },
   cancelLink: {
     height: 44,

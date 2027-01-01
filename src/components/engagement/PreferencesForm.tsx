@@ -4,11 +4,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { CurrencySelector } from '@/components/engagement/CurrencySelector';
 import { NotificationContentPrefs } from '@/components/engagement/NotificationContentPrefs';
 import { NotificationPermissionCard } from '@/components/engagement/NotificationPermissionCard';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { StatePanel } from '@/components/ui/StatePanel';
 import { formatCachedRateLabel } from '@/constants/currency';
 import { DashboardColors } from '@/constants/dashboard';
+import { openLegalPage } from '@/constants/legal';
 import { useOnboarding } from '@/context/onboarding-context';
 import { usePreferences } from '@/context/preferences-context';
+import { openPlaySubscriptions } from '@/constants/playBilling';
+import { useDeleteAccount } from '@/hooks/use-delete-account';
+import { useUpgrade } from '@/hooks/use-upgrade';
+import { hasProPlan } from '@/utils/billing';
 
 type Props = {
   monthlyTotalUsd: number;
@@ -17,6 +23,9 @@ type Props = {
 export function PreferencesForm({ monthlyTotalUsd }: Props) {
   const { ratesStatus, currencyCode, notificationPermission } = usePreferences();
   const { user, signOut, isAuthenticated } = useOnboarding();
+  const { deleting, confirmDelete } = useDeleteAccount();
+  const openUpgrade = useUpgrade();
+  const isPro = hasProPlan(user);
   const needsPermission =
     notificationPermission === 'unknown' || notificationPermission === 'denied';
 
@@ -39,6 +48,26 @@ export function PreferencesForm({ monthlyTotalUsd }: Props) {
                 router.replace('/(onboarding)/welcome');
               })();
             }}
+          />
+          <StatePanel
+            title={isPro ? 'Your plan: Pro' : 'Your plan: Plus'}
+            body="Cancelling takes a few taps in Google Play. You keep access until the period you paid for ends."
+            ctaLabel="Cancel or manage plan"
+            onCtaPress={() => void openPlaySubscriptions()}
+            secondaryLabel={isPro ? undefined : 'Upgrade to Pro'}
+            onSecondaryPress={isPro ? undefined : openUpgrade}
+          />
+          <StatePanel
+            title="Delete account"
+            body={
+              deleting
+                ? 'Deleting your account…'
+                : 'Permanently remove your account and everything you track.'
+            }
+            ctaLabel={deleting ? 'Deleting…' : 'Delete account'}
+            onCtaPress={confirmDelete}
+            tone="danger"
+            style={styles.deletePanel}
           />
         </>
       ) : null}
@@ -81,6 +110,23 @@ export function PreferencesForm({ monthlyTotalUsd }: Props) {
 
       <Text style={[styles.sectionLabel, styles.sectionSpaced]}>Notification content</Text>
       <NotificationContentPrefs />
+
+      <Text style={[styles.sectionLabel, styles.sectionSpaced]}>Legal & support</Text>
+      <Text style={styles.sectionHint}>
+        Policies and help open in your browser. Google Play subscriptions are managed in Play Store.
+      </Text>
+      <View style={styles.legalBlock}>
+        <LegalLinks compact />
+      </View>
+      <StatePanel
+        title="Need help?"
+        body="Billing, canceling Plus/Pro, or account questions — open Support or email us from that page."
+        ctaLabel="Open Support"
+        onCtaPress={() => {
+          void openLegalPage('support');
+        }}
+        tone="accent"
+      />
     </View>
   );
 }
@@ -103,6 +149,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginBottom: 4,
+  },
+  deletePanel: {
+    marginTop: 8,
+  },
+  legalBlock: {
+    marginTop: 4,
+    marginBottom: 8,
   },
   cacheBanner: {
     marginTop: 4,

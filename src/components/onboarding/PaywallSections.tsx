@@ -31,9 +31,11 @@ export function PlanSwitcher({ plans, selectedId, onSelect }: SwitcherProps) {
 
 type HeroProps = {
   plan: PlanTier;
+  /** Localized price from Google Play. */
+  price: string;
 };
 
-export function PaywallHeroCard({ plan }: HeroProps) {
+export function PaywallHeroCard({ plan, price }: HeroProps) {
   return (
     <LinearGradient colors={[...plan.accent]} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={styles.hero}>
       <View style={styles.heroTop}>
@@ -56,7 +58,7 @@ export function PaywallHeroCard({ plan }: HeroProps) {
         </View>
       </View>
 
-      <Text style={styles.price}>{plan.priceLabel}</Text>
+      <Text style={styles.price}>{price}</Text>
       <Text style={styles.tagline}>{plan.tagline}</Text>
     </LinearGradient>
   );

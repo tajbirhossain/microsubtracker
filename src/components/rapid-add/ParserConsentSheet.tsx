@@ -17,6 +17,7 @@ import { ServiceLogo } from '@/components/ServiceLogo';
 import { SubscriptionCurrencyPicker } from '@/components/rapid-add/SubscriptionCurrencyPicker';
 import { isCurrencyCode, type CurrencyCode } from '@/constants/currency';
 import { DashboardColors } from '@/constants/dashboard';
+import { openLegalPage } from '@/constants/legal';
 import {
   confirmParserEvent,
   ingestParserEvent,
@@ -278,8 +279,19 @@ export function ParserConsentSheet({
               <Text style={styles.title}>Scan a receipt</Text>
               <Text style={styles.body}>
                 Paste invoice text or snap a receipt photo. We suggest subscription plans — you confirm
-                what gets added. Only content you choose is sent.
+                what gets added.
               </Text>
+              <Text style={styles.body}>
+                The text or photo you choose is sent to our server and to Google Gemini, an AI
+                service, to read the details. AI can make mistakes, so check each suggestion. Hide
+                card numbers or anything private first.
+              </Text>
+              <Pressable
+                accessibilityRole="link"
+                hitSlop={8}
+                onPress={() => void openLegalPage('privacy')}>
+                <Text style={styles.secondaryText}>Privacy Policy</Text>
+              </Pressable>
 
               <View style={styles.bullets}>
                 <Bullet text="Paste text or upload / capture an image" />
@@ -288,7 +300,7 @@ export function ParserConsentSheet({
               </View>
 
               <Pressable style={styles.primaryBtn} onPress={startCompose}>
-                <Text style={styles.primaryText}>Scan a receipt</Text>
+                <Text style={styles.primaryText}>Agree and continue</Text>
               </Pressable>
               <Pressable style={styles.secondaryBtn} onPress={deny}>
                 <Text style={styles.secondaryText}>Not now</Text>

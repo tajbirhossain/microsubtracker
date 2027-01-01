@@ -15,8 +15,8 @@ type Props = {
 function statusCopy(status: NotificationPermissionStatus) {
   if (!canUseRemotePushInThisClient()) {
     return {
-      title: 'Push needs a dev build',
-      body: 'Android Expo Go can’t register for remote push (SDK 53+). Use an EAS development or preview build to enable alerts.',
+      title: 'Push alerts unavailable',
+      body: 'This version of the app can’t receive push alerts.',
     };
   }
   switch (status) {

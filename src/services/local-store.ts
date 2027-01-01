@@ -20,7 +20,21 @@ const KEYS = {
   syncQueue: 'mst.syncQueue.v1',
   parserConsent: 'mst.parserConsent.v1',
   currencyRates: 'mst.currencyRates.v1',
+  displayCurrency: 'mst.displayCurrency.v1',
 } as const;
+
+/** Remove everything tracked on this device, used after account deletion. */
+export async function clearLocalData(): Promise<void> {
+  await Promise.all(Object.values(KEYS).map((key) => AsyncStorage.removeItem(key)));
+}
+
+export async function loadDisplayCurrency(): Promise<string | null> {
+  return readJson<string>(KEYS.displayCurrency);
+}
+
+export async function saveDisplayCurrency(code: string): Promise<void> {
+  await writeJson(KEYS.displayCurrency, code);
+}
 
 async function readJson<T>(key: string): Promise<T | null> {
   const raw = await AsyncStorage.getItem(key);

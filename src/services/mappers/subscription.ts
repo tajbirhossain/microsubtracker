@@ -1,6 +1,6 @@
 import type { BillingCycle, Subscription } from '@/constants/dashboard';
 import { daysUntil, defaultNextBillingDate, normalizeDateKey, toDateKey } from '@/utils/subscriptions';
-import type { ApiSubscription, CreateSubscriptionBody } from '@/types/api';
+import type { ApiSubscription, CreateSubscriptionBody, UpdateSubscriptionBody } from '@/types/api';
 
 const CATEGORY_TO_SLUG: Record<string, string> = {
   Entertainment: 'entertainment',
@@ -41,6 +41,19 @@ export function mapApiSubscription(api: ApiSubscription): Subscription & { versi
     unusedDays: api.unusedDays ?? undefined,
     version: api.version,
   };
+}
+
+/** Undo a cancellation. Cancelling clears the trial, so that is put back too. */
+export function toReactivateBody(
+  previous: Partial<Subscription>,
+  version: number
+): UpdateSubscriptionBody {
+  if (!previous.isTrial || previous.trialEndsInDays == null) {
+    return { version, status: 'active' };
+  }
+  const trialEnd = new Date();
+  trialEnd.setDate(trialEnd.getDate() + previous.trialEndsInDays);
+  return { version, status: 'active', isTrial: true, trialEndsAt: toDateKey(trialEnd) };
 }
 
 export function toCreateBody(input: {

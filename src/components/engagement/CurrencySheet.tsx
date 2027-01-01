@@ -44,7 +44,7 @@ export function CurrencySheet({ visible, onClose, monthlyTotalUsd }: Props) {
             <Text style={styles.hint}>
               Convert your burn rate into the currency you think in. Active: {currencyCode}.
             </Text>
-            <CurrencySelector monthlyTotalUsd={monthlyTotalUsd} />
+            <CurrencySelector monthlyTotalUsd={monthlyTotalUsd} onUpgrade={onClose} />
 
             {ratesStatus === 'cached' ? (
               <View style={styles.cacheBanner}>

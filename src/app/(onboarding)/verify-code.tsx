@@ -6,12 +6,14 @@ import { BackButton } from '@/components/onboarding/BackButton';
 import { ErrorSheet } from '@/components/onboarding/ConfirmModals';
 import { OnboardingShell } from '@/components/onboarding/OnboardingShell';
 import { OtpInput } from '@/components/onboarding/OtpInput';
+import { fetchMe } from '@/services/api/auth';
+import { updateStoredUser } from '@/services/session';
+import { hasActivePlan } from '@/utils/billing';
 import { OnboardingColors } from '@/constants/onboarding';
 import { useOnboarding } from '@/context/onboarding-context';
 
 export default function VerifyCodeScreen() {
-  const { draft, authMode, verifyCode, resendCode, completeOnboarding, lastOtpHint } =
-    useOnboarding();
+  const { draft, authMode, verifyCode, resendCode, lastOtpHint } = useOnboarding();
   const [code, setCode] = useState('');
   const [seconds, setSeconds] = useState(15);
   const [verifying, setVerifying] = useState(false);
@@ -19,10 +21,8 @@ export default function VerifyCodeScreen() {
   const [errorMessage, setErrorMessage] = useState('Please check the code and try again');
   const lastTriedCode = useRef<string | null>(null);
   const verifyCodeRef = useRef(verifyCode);
-  const completeOnboardingRef = useRef(completeOnboarding);
 
   verifyCodeRef.current = verifyCode;
-  completeOnboardingRef.current = completeOnboarding;
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -41,8 +41,13 @@ export default function VerifyCodeScreen() {
 
       if (result.ok) {
         if (authMode === 'login') {
-          await completeOnboardingRef.current();
-          router.replace('/(tabs)/home');
+          try {
+            const me = await fetchMe();
+            await updateStoredUser(me);
+            router.replace(hasActivePlan(me) ? '/(tabs)/home' : '/(onboarding)/plan');
+          } catch {
+            router.replace('/(onboarding)/plan');
+          }
         } else {
           router.push('/(onboarding)/notifications');
         }

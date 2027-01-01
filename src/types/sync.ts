@@ -1,6 +1,6 @@
 import type { Subscription } from '@/constants/dashboard';
 
-export type SyncMutationType = 'create' | 'update' | 'cancel' | 'keep';
+export type SyncMutationType = 'create' | 'update' | 'cancel' | 'keep' | 'reactivate';
 
 export type SyncMutation = {
   id: string;

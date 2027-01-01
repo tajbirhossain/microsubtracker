@@ -13,6 +13,9 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+*.jks.base64.txt
+upload-keystore.*
 *.p8
 *.p12
 *.key
@@ -42,3 +45,10 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase config and service account keys
+google-services.json
+*service-account*.json
+
+# Private release notes
+docs/play-release.md

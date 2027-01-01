@@ -7,10 +7,10 @@ import { toMonthlyUsd } from '@/utils/subscriptions';
 
 type Props = {
   subscriptions: Subscription[];
-  onOpenGuide: (subscriptionId: string) => void;
+  onNotUsing: (subscriptionId: string) => void;
 };
 
-export function GhostAlerts({ subscriptions, onOpenGuide }: Props) {
+export function GhostAlerts({ subscriptions, onNotUsing }: Props) {
   const { dismissedGhostIds, dismissGhost, formatInCurrency, rates } = usePreferences();
 
   const ghosts = subscriptions.filter(
@@ -58,11 +58,11 @@ export function GhostAlerts({ subscriptions, onOpenGuide }: Props) {
               </Text>
 
               <View style={styles.actions}>
-                <Pressable style={styles.primaryBtn} onPress={() => onOpenGuide(alert.id)}>
-                  <Text style={styles.primaryText}>Cancel guide</Text>
+                <Pressable style={styles.primaryBtn} onPress={() => onNotUsing(alert.id)}>
+                  <Text style={styles.primaryText}>Not using it</Text>
                 </Pressable>
                 <Pressable style={styles.secondaryBtn} onPress={() => dismissGhost(alert.id)}>
-                  <Text style={styles.secondaryText}>Dismiss</Text>
+                  <Text style={styles.secondaryText}>Keep it</Text>
                 </Pressable>
               </View>
             </View>

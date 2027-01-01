@@ -4,11 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 
 import {
+  deleteAccount,
   fetchMe,
   isOtpResult,
   login as apiLogin,
@@ -20,6 +23,8 @@ import {
   updateProfile,
 } from '@/services/api/auth';
 import { ApiError } from '@/services/api/client';
+import { clearLocalData } from '@/services/local-store';
+import { clearStoredPushToken } from '@/services/push-notifications';
 import { clearSession, getStoredUser, hasStoredSession, updateStoredUser } from '@/services/session';
 import type { AuthUser, OtpPurpose } from '@/types/api';
 import type { Country } from '@/constants/onboarding';
@@ -59,9 +64,13 @@ type OnboardingContextValue = {
   resendCode: () => Promise<ActionResult>;
   saveDisplayName: () => Promise<ActionResult>;
   completeOnboarding: () => Promise<{ ok: boolean }>;
+  refreshUser: () => Promise<AuthUser | null>;
   signOut: () => Promise<void>;
+  removeAccount: () => Promise<void>;
   restoreSession: () => Promise<void>;
 };
+
+const PLAN_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
 const defaultDraft: OnboardingDraft = {
   email: '',
@@ -252,12 +261,46 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const me = await fetchMe();
+      setUser(me);
+      await updateStoredUser(me);
+      return me;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Pick up plan changes made outside the app, such as canceling in Google Play.
+  const signedIn = Boolean(user);
+  const lastPlanRefresh = useRef(0);
+  useEffect(() => {
+    if (!signedIn) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      if (Date.now() - lastPlanRefresh.current < PLAN_REFRESH_INTERVAL_MS) return;
+      lastPlanRefresh.current = Date.now();
+      void refreshUser();
+    });
+    return () => subscription.remove();
+  }, [signedIn, refreshUser]);
+
+  const removeAccount = useCallback(async () => {
+    await deleteAccount();
+    await Promise.all([clearLocalData(), clearStoredPushToken()]);
+    setUser(null);
+    resetDraft();
+  }, [resetDraft]);
+
   const signOut = useCallback(async () => {
     try {
       await apiLogout(false);
     } catch {
       await clearSession();
     }
+    // Otherwise the next account on this phone would receive this one's data.
+    await clearLocalData();
     setUser(null);
     resetDraft();
   }, [resetDraft]);
@@ -279,7 +322,9 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       resendCode,
       saveDisplayName,
       completeOnboarding,
+      refreshUser,
       signOut,
+      removeAccount,
       restoreSession,
     }),
     [
@@ -296,7 +341,9 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       resendCode,
       saveDisplayName,
       completeOnboarding,
+      refreshUser,
       signOut,
+      removeAccount,
       restoreSession,
     ]
   );

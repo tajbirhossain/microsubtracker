@@ -58,6 +58,17 @@ export function enqueueMutation(queue: SyncMutation[], next: SyncMutation): Sync
   return [...working, next];
 }
 
+export function forSubscription(queue: SyncMutation[], subscriptionId: string): SyncMutation[] {
+  return queue.filter((item) => item.subscriptionId === subscriptionId);
+}
+
+export function withoutSubscription(
+  queue: SyncMutation[],
+  subscriptionId: string
+): SyncMutation[] {
+  return queue.filter((item) => item.subscriptionId !== subscriptionId);
+}
+
 export function removeAcked(queue: SyncMutation[], ackedIds: string[]): SyncMutation[] {
   const acked = new Set(ackedIds);
   return queue.filter((item) => !acked.has(item.id));

@@ -8,9 +8,12 @@ import { OnboardingShell } from '@/components/onboarding/OnboardingShell';
 import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
 import { OnboardingColors } from '@/constants/onboarding';
 import { useOnboarding } from '@/context/onboarding-context';
+import { fetchMe } from '@/services/api/auth';
+import { updateStoredUser } from '@/services/session';
+import { hasActivePlan } from '@/utils/billing';
 
 export default function LoginScreen() {
-  const { draft, updateDraft, setAuthMode, submitCredentials, completeOnboarding } = useOnboarding();
+  const { draft, updateDraft, setAuthMode, submitCredentials } = useOnboarding();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,8 +38,13 @@ export default function LoginScreen() {
       return;
     }
 
-    await completeOnboarding();
-    router.replace('/(tabs)/home');
+    try {
+      const me = await fetchMe();
+      await updateStoredUser(me);
+      router.replace(hasActivePlan(me) ? '/(tabs)/home' : '/(onboarding)/plan');
+    } catch {
+      router.replace('/(onboarding)/plan');
+    }
   };
 
   return (

@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CancelGuideDrawer } from '@/components/actions/CancelGuideDrawer';
+import { CancelledBanner } from '@/components/actions/CancelledBanner';
 import { TrialCountdownRow } from '@/components/actions/TrialCountdownCard';
 import { BrandLogo } from '@/components/BrandLogo';
 import { BurnRateHero } from '@/components/dashboard/BurnRateHero';
@@ -36,6 +37,8 @@ import {
   type ListFilter,
   type ListSort,
 } from '@/context/subscriptions-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
+import { hasProPlan } from '@/utils/billing';
 import { buildTrialActionCards } from '@/utils/cancellation';
 import {
   daysUntil,
@@ -76,6 +79,7 @@ export default function HomeScreen() {
     updateSubscription,
     setParserConsent,
     markCancelled,
+    undoCancel,
     keepSubscription,
     getById,
     refresh,
@@ -84,6 +88,8 @@ export default function HomeScreen() {
   } = useSubscriptions();
   const { formatFromCurrency, notificationPermission, rates } = usePreferences();
   const { user } = useOnboarding();
+  const isPro = hasProPlan(user);
+  const openUpgrade = useUpgrade();
 
   const [period, setPeriod] = useState<Period>('monthly');
   const [scale, setScale] = useState<ScaleFilter>('all');
@@ -97,11 +103,26 @@ export default function HomeScreen() {
   const [editSubId, setEditSubId] = useState<string | null>(null);
   const [cancelSubId, setCancelSubId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [justCancelled, setJustCancelled] = useState<Subscription | null>(null);
+  const dismissCancelled = useCallback(() => setJustCancelled(null), []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     setTimeout(() => setToast(null), 2200);
   }, []);
+
+  const cancelNow = (id: string) => {
+    const sub = getById(id);
+    if (!sub) return;
+    setToast(null);
+    setJustCancelled(sub);
+    void markCancelled(id);
+  };
+
+  const openScan = () => {
+    if (isPro) setParserOpen(true);
+    else openUpgrade();
+  };
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -259,14 +280,16 @@ export default function HomeScreen() {
             />
 
             {parserConsent === 'unknown' || parserConsent === 'allowed' ? (
-              <Pressable style={styles.smartBanner} onPress={() => setParserOpen(true)}>
+              <Pressable style={styles.smartBanner} onPress={openScan}>
                 <View style={styles.smartIcon}>
                   <Text style={styles.smartIconText}>⌁</Text>
                 </View>
                 <View style={styles.smartCopy}>
                   <Text style={styles.smartTitle}>Scan a receipt</Text>
                   <Text style={styles.smartBody}>
-                    Paste invoice text or capture a photo to suggest a plan
+                    {isPro
+                      ? 'Paste invoice text or capture a photo to suggest a plan'
+                      : 'Part of Pro: turn a receipt into a tracked plan'}
                   </Text>
                 </View>
                 <Text style={styles.smartChevron}>›</Text>
@@ -281,7 +304,7 @@ export default function HomeScreen() {
                 ctaLabel="Add a subscription"
                 onCtaPress={() => setRapidOpen(true)}
                 secondaryLabel="Scan a receipt"
-                onSecondaryPress={() => setParserOpen(true)}
+                onSecondaryPress={openScan}
               />
             ) : null}
 
@@ -313,10 +336,9 @@ export default function HomeScreen() {
               }}
             />
 
-            <GhostAlerts
-              subscriptions={activeSubscriptions}
-              onOpenGuide={(id) => setCancelSubId(id)}
-            />
+            {isPro ? (
+              <GhostAlerts subscriptions={activeSubscriptions} onNotUsing={cancelNow} />
+            ) : null}
 
             <View style={styles.listHeader}>
               <Text style={styles.sectionLabel}>Your subscriptions</Text>
@@ -328,7 +350,10 @@ export default function HomeScreen() {
                 query={query}
                 onQueryChange={setQuery}
                 filter={listFilter}
-                onFilterChange={setListFilter}
+                onFilterChange={(next) => {
+                  if (next === 'unused' && !isPro) openUpgrade();
+                  else setListFilter(next);
+                }}
                 sort={sort}
                 onSortChange={setSort}
               />
@@ -345,7 +370,7 @@ export default function HomeScreen() {
                     parserConsent === 'unknown' ? 'Scan a receipt' : undefined
                   }
                   onSecondaryPress={
-                    parserConsent === 'unknown' ? () => setParserOpen(true) : undefined
+                    parserConsent === 'unknown' ? openScan : undefined
                   }
                 />
               ) : filtered.length === 0 ? (
@@ -374,6 +399,7 @@ export default function HomeScreen() {
                   <SubscriptionRow
                     key={sub.id}
                     subscription={sub}
+                    showUnused={isPro}
                     onPress={() => setEditSubId(sub.id)}
                   />
                 ))
@@ -397,6 +423,22 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
+      {justCancelled ? (
+        <CancelledBanner
+          subscription={justCancelled}
+          bottom={Math.max(insets.bottom, 12) + 10}
+          onUndo={() => {
+            void undoCancel(justCancelled);
+            setJustCancelled(null);
+          }}
+          onOpenGuide={() => {
+            setCancelSubId(justCancelled.id);
+            setJustCancelled(null);
+          }}
+          onDismiss={dismissCancelled}
+        />
+      ) : null}
+
       <RapidAddSheet
         visible={rapidOpen}
         onClose={() => setRapidOpen(false)}
@@ -408,7 +450,7 @@ export default function HomeScreen() {
         }
         onRequestParser={() => {
           setRapidOpen(false);
-          setTimeout(() => setParserOpen(true), 220);
+          setTimeout(openScan, 220);
         }}
       />
 
@@ -441,17 +483,14 @@ export default function HomeScreen() {
         onOpenCancelGuide={(id) => {
           setTimeout(() => setCancelSubId(id), 220);
         }}
+        onNotUsing={cancelNow}
       />
 
       <CancelGuideDrawer
         visible={Boolean(cancelSubId)}
         subscription={cancelTarget}
         onClose={() => setCancelSubId(null)}
-        onMarkedCancelled={async (id) => {
-          const sub = getById(id);
-          await markCancelled(id);
-          showToast(sub ? `Cancelled ${sub.name}` : 'Marked as cancelled');
-        }}
+        onMarkedCancelled={cancelNow}
         onKept={async (id) => {
           const sub = getById(id);
           await keepSubscription(id);

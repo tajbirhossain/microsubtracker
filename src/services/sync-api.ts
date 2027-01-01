@@ -4,7 +4,7 @@ import {
   createSubscription,
   updateSubscription,
 } from '@/services/api/subscriptions';
-import { categoryToSlug, toCreateBody } from '@/services/mappers/subscription';
+import { categoryToSlug, toCreateBody, toReactivateBody } from '@/services/mappers/subscription';
 import type { SyncFlushResult, SyncMutation } from '@/types/sync';
 import type { BillingCycle, Subscription } from '@/constants/dashboard';
 
@@ -65,6 +65,13 @@ async function flushOne(mutation: SyncMutation): Promise<boolean> {
       const version = payload.version;
       if (typeof version !== 'number') return false;
       await cancelSubscription(mutation.subscriptionId, version);
+      return true;
+    }
+
+    if (mutation.type === 'reactivate') {
+      const version = payload.version;
+      if (typeof version !== 'number') return true;
+      await updateSubscription(mutation.subscriptionId, toReactivateBody(payload, version));
       return true;
     }
 

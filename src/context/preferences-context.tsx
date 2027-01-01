@@ -32,7 +32,12 @@ import {
   registerPushToken,
   updateNotificationPreferences,
 } from '@/services/api';
-import { loadCurrencyRates, saveCurrencyRates } from '@/services/local-store';
+import {
+  loadCurrencyRates,
+  loadDisplayCurrency,
+  saveCurrencyRates,
+  saveDisplayCurrency,
+} from '@/services/local-store';
 import {
   clearStoredPushToken,
   getOsNotificationPermission,
@@ -42,6 +47,7 @@ import {
   type NotificationPermissionStatus,
 } from '@/services/push-notifications';
 import { getOrCreateDeviceKey } from '@/services/session';
+import { hasProPlan } from '@/utils/billing';
 import { formatMoney } from '@/utils/subscriptions';
 
 export type RatesStatus = 'live' | 'cached';
@@ -190,11 +196,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     syncPushTokenWithBackend,
   ]);
 
+  // Choosing a display currency is a Pro feature; other plans use the account default.
+  const isPro = hasProPlan(user);
   useEffect(() => {
-    if (user?.preferredCurrency && isCurrencyCode(user.preferredCurrency)) {
-      setCurrencyCode(user.preferredCurrency);
-    }
-  }, [user?.preferredCurrency]);
+    let cancelled = false;
+    (async () => {
+      const saved = isPro ? await loadDisplayCurrency() : null;
+      if (cancelled) return;
+      const next = saved ?? user?.preferredCurrency ?? 'USD';
+      setCurrencyCode(isCurrencyCode(next) ? next : 'USD');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isPro, user?.preferredCurrency]);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,6 +295,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const setCurrency = useCallback((code: CurrencyCode) => {
     setCurrencyCode(code);
+    void saveDisplayCurrency(code);
   }, []);
 
   const getUsdRate = useCallback(

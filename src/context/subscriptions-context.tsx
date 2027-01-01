@@ -20,7 +20,8 @@ import {
   listSubscriptions,
   updateSubscription as apiUpdate,
 } from '@/services/api/subscriptions';
-import { mapApiSubscription, toCreateBody } from '@/services/mappers/subscription';
+import { ApiError } from '@/services/api/client';
+import { mapApiSubscription, toCreateBody, toReactivateBody } from '@/services/mappers/subscription';
 import {
   clearDemoSubscriptions,
   loadParserConsent,
@@ -32,7 +33,13 @@ import {
   seedDemoSubscriptions,
 } from '@/services/local-store';
 import { flushMutations, OfflineError } from '@/services/sync-api';
-import { createMutation, enqueueMutation, removeAcked } from '@/services/sync-queue';
+import {
+  createMutation,
+  enqueueMutation,
+  forSubscription,
+  removeAcked,
+  withoutSubscription,
+} from '@/services/sync-queue';
 import type { SyncMutation } from '@/types/sync';
 import { defaultNextBillingDate, nextBillingFromStart, toDateKey } from '@/utils/subscriptions';
 
@@ -88,6 +95,8 @@ type SubscriptionsContextValue = {
   updateSubscription: (subscriptionId: string, updates: SubscriptionUpdates) => Subscription | null;
   setParserConsent: (status: ParserConsentStatus) => void;
   markCancelled: (subscriptionId: string) => Promise<void>;
+  /** Put back a subscription, given as it was just before markCancelled. */
+  undoCancel: (previous: Subscription) => Promise<void>;
   keepSubscription: (subscriptionId: string) => Promise<void>;
   getById: (subscriptionId: string) => Subscription | undefined;
   refresh: () => Promise<void>;
@@ -102,6 +111,21 @@ function trialEndsIso(daysFromNow: number): string {
   const date = new Date();
   date.setDate(date.getDate() + daysFromNow);
   return toDateKey(date);
+}
+
+/** Retry once with the server's version if this device was behind. */
+async function withCurrentVersion<T>(
+  version: number,
+  send: (version: number) => Promise<T>
+): Promise<T> {
+  try {
+    return await send(version);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    const latest = (error.details as { currentVersion?: unknown } | undefined)?.currentVersion;
+    if (typeof latest !== 'number') throw error;
+    return send(latest);
+  }
 }
 
 function scaleForAmount(
@@ -128,6 +152,18 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
   const queueRef = useRef<SyncMutation[]>([]);
   const onlineRef = useRef(isOnline);
   const authRef = useRef(isAuthenticated);
+  const subscriptionsRef = useRef<Subscription[]>([]);
+  const activeSyncRef = useRef<Promise<void>>(Promise.resolve());
+  const creatingRef = useRef(new Set<Promise<void>>());
+  /** Saved copies of subscriptions added this session, by their temporary id. */
+  const createdRef = useRef(new Map<string, Subscription>());
+  const cancelChainRef = useRef<Promise<void>>(Promise.resolve());
+  /** Unsent changes that a cancel replaced, kept so undo can restore them. */
+  const replacedByCancelRef = useRef(new Map<string, SyncMutation[]>());
+
+  useEffect(() => {
+    subscriptionsRef.current = subscriptions;
+  }, [subscriptions]);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -158,6 +194,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
   const pullFromApi = useCallback(async () => {
     const page = await listSubscriptions({ limit: 100 });
     const mapped = page.items.map(mapApiSubscription);
+    subscriptionsRef.current = mapped;
     setSubscriptions(mapped);
     await saveSubscriptions(mapped);
     setLastSyncedAt(new Date().toISOString());
@@ -199,6 +236,10 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
     if (!onlineRef.current || !authRef.current) return;
 
     const pending = queueRef.current;
+    let finishSync = () => {};
+    activeSyncRef.current = new Promise<void>((resolve) => {
+      finishSync = resolve;
+    });
     syncingRef.current = true;
     setIsSyncing(true);
     try {
@@ -216,6 +257,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
     } finally {
       syncingRef.current = false;
       setIsSyncing(false);
+      finishSync();
     }
   }, [persistQueue, pullFromApi]);
 
@@ -252,7 +294,10 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
       };
 
       setSubscriptions((prev) => {
-        const exists = prev.some((sub) => sub.name.toLowerCase() === optimistic.name.toLowerCase());
+        const exists = prev.some(
+          (sub) =>
+            sub.status !== 'cancelled' && sub.name.toLowerCase() === optimistic.name.toLowerCase()
+        );
         if (exists) return prev;
         const next = [optimistic, ...prev];
         void saveSubscriptions(next);
@@ -260,7 +305,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
       });
 
       if (authRef.current && onlineRef.current) {
-        void (async () => {
+        const creating = (async () => {
           try {
             const created = await apiCreate(
               toCreateBody({
@@ -271,6 +316,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
               })
             );
             const mapped = mapApiSubscription(created);
+            createdRef.current.set(optimistic.id, mapped);
             setSubscriptions((prev) => {
               const withoutLocal = prev.filter(
                 (sub) =>
@@ -286,6 +332,8 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
             await enqueue(createMutation('create', optimistic.id, optimistic));
           }
         })();
+        creatingRef.current.add(creating);
+        void creating.finally(() => creatingRef.current.delete(creating));
       } else {
         void enqueue(createMutation('create', optimistic.id, optimistic)).then(() => {
           if (onlineRef.current && authRef.current) void syncNow();
@@ -411,39 +459,159 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
     void saveParserConsent(status);
   }, []);
 
-  const markCancelled = useCallback(
-    async (subscriptionId: string) => {
-      const current = subscriptions.find((sub) => sub.id === subscriptionId);
+  const changeLocally = useCallback((change: (list: Subscription[]) => Subscription[]) => {
+    setSubscriptions((prev) => {
+      const next = change(prev);
+      void saveSubscriptions(next);
+      return next;
+    });
+  }, []);
 
-      setSubscriptions((prev) => {
-        const next = prev.map((sub) =>
-          sub.id === subscriptionId
-            ? { ...sub, status: 'cancelled' as const, isTrial: false, trialEndsInDays: undefined }
-            : sub
-        );
-        void saveSubscriptions(next);
-        return next;
-      });
+  /** Run cancels and undos one at a time, so a fast undo can't overtake its cancel. */
+  const runInOrder = useCallback((task: () => Promise<void>) => {
+    const run = cancelChainRef.current.then(task).catch((error) => {
+      console.warn('Cancel or undo failed', error);
+    });
+    cancelChainRef.current = run;
+    return run;
+  }, []);
 
-      if (authRef.current && onlineRef.current && typeof current?.version === 'number') {
-        try {
-          const remote = await apiCancel(subscriptionId, current.version);
-          const mapped = mapApiSubscription(remote);
-          setSubscriptions((prev) => {
-            const next = prev.map((sub) => (sub.id === subscriptionId ? mapped : sub));
-            void saveSubscriptions(next);
-            return next;
-          });
-          return;
-        } catch (error) {
-          console.warn('Cancel failed, queuing', error);
-        }
-      }
+  const pendingWorkDone = useCallback(async () => {
+    await Promise.all([activeSyncRef.current, ...creatingRef.current]);
+  }, []);
 
-      await enqueue(createMutation('cancel', subscriptionId, { version: current?.version }));
-      if (onlineRef.current && authRef.current) void syncNow();
+  /** The server copy of a subscription, even if it was saved after `sub` was shown. */
+  const findOnServer = useCallback(
+    (sub: Subscription, status: Subscription['status']): (Subscription & { version: number }) | null => {
+      const saved = [...subscriptionsRef.current, ...createdRef.current.values()].filter(
+        (item): item is Subscription & { version: number } => typeof item.version === 'number'
+      );
+      const sameName = saved.filter((item) => item.name.toLowerCase() === sub.name.toLowerCase());
+      const createdId = createdRef.current.get(sub.id)?.id;
+      return (
+        saved.find((item) => item.id === sub.id || item.id === createdId) ??
+        (sub.id.startsWith('local-')
+          ? (sameName.find((item) => item.status === status) ?? sameName[0])
+          : undefined) ??
+        null
+      );
     },
-    [subscriptions, enqueue, syncNow]
+    []
+  );
+
+  const markCancelled = useCallback(
+    (subscriptionId: string) => {
+      const previous = subscriptions.find((sub) => sub.id === subscriptionId);
+      if (!previous) return Promise.resolve();
+
+      const showCancelled = (id: string) =>
+        changeLocally((list) =>
+          list.map((sub) =>
+            sub.id === id
+              ? { ...sub, status: 'cancelled' as const, isTrial: false, trialEndsInDays: undefined }
+              : sub
+          )
+        );
+      showCancelled(subscriptionId);
+
+      return runInOrder(async () => {
+        await pendingWorkDone();
+
+        const unsent = forSubscription(queueRef.current, subscriptionId);
+        if (unsent.some((item) => item.type === 'create')) {
+          // The server never heard of it, so there is nothing to cancel there.
+          replacedByCancelRef.current.set(subscriptionId, unsent);
+          await persistQueue(withoutSubscription(queueRef.current, subscriptionId));
+          return;
+        }
+
+        const target = findOnServer(previous, 'active');
+        if (!target) return;
+        showCancelled(target.id);
+
+        if (authRef.current && onlineRef.current) {
+          try {
+            const remote = await withCurrentVersion(target.version, (version) =>
+              apiCancel(target.id, version)
+            );
+            const mapped = mapApiSubscription(remote);
+            changeLocally((list) => list.map((sub) => (sub.id === target.id ? mapped : sub)));
+            return;
+          } catch (error) {
+            console.warn('Cancel failed, queuing', error);
+          }
+        }
+
+        replacedByCancelRef.current.set(
+          subscriptionId,
+          forSubscription(queueRef.current, target.id)
+        );
+        await enqueue(createMutation('cancel', target.id, { version: target.version }));
+        void syncNow();
+      });
+    },
+    [
+      subscriptions,
+      changeLocally,
+      runInOrder,
+      pendingWorkDone,
+      findOnServer,
+      persistQueue,
+      enqueue,
+      syncNow,
+    ]
+  );
+
+  const undoCancel = useCallback(
+    (previous: Subscription) => {
+      const showRestored = (id: string) =>
+        changeLocally((list) => {
+          if (!list.some((sub) => sub.id === id)) return [previous, ...list];
+          return list
+            .filter((sub) => sub.id === id || sub.id !== previous.id)
+            .map((sub) => (sub.id === id ? { ...previous, id, version: sub.version } : sub));
+        });
+      showRestored(previous.id);
+
+      return runInOrder(async () => {
+        await pendingWorkDone();
+
+        const target = findOnServer(previous, 'cancelled');
+        const id = target?.id ?? previous.id;
+        const replaced = replacedByCancelRef.current.get(previous.id);
+        replacedByCancelRef.current.delete(previous.id);
+        showRestored(id);
+
+        const cancelUnsent = forSubscription(queueRef.current, id).some(
+          (item) => item.type === 'cancel'
+        );
+        if (cancelUnsent || replaced?.some((item) => item.type === 'create')) {
+          await persistQueue([...withoutSubscription(queueRef.current, id), ...(replaced ?? [])]);
+          void syncNow();
+          return;
+        }
+        if (!target) return;
+
+        if (authRef.current && onlineRef.current) {
+          try {
+            const remote = await withCurrentVersion(target.version, (version) =>
+              apiUpdate(target.id, toReactivateBody(previous, version))
+            );
+            const mapped = mapApiSubscription(remote);
+            changeLocally((list) => list.map((sub) => (sub.id === target.id ? mapped : sub)));
+            return;
+          } catch (error) {
+            console.warn('Undo failed, queuing', error);
+          }
+        }
+
+        await enqueue(
+          createMutation('reactivate', target.id, { ...previous, version: target.version })
+        );
+        void syncNow();
+      });
+    },
+    [changeLocally, runInOrder, pendingWorkDone, findOnServer, persistQueue, enqueue, syncNow]
   );
 
   const keepSubscription = useCallback(
@@ -526,6 +694,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
       updateSubscription,
       setParserConsent,
       markCancelled,
+      undoCancel,
       keepSubscription,
       getById,
       refresh,
@@ -547,6 +716,7 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
       updateSubscription,
       setParserConsent,
       markCancelled,
+      undoCancel,
       keepSubscription,
       getById,
       refresh,

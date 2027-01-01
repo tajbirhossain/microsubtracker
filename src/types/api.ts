@@ -11,6 +11,8 @@ export type AuthUser = {
   email: string;
   displayName: string | null;
   preferredCurrency: string;
+  planTier: 'plus' | 'pro' | null;
+  planStatus: 'none' | 'active' | 'past_due' | 'canceled';
   createdAt: string;
 };
 

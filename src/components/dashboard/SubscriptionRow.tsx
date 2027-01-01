@@ -8,9 +8,11 @@ import { cycleLabel, daysUntil, formatShortDate } from '@/utils/subscriptions';
 type Props = {
   subscription: Subscription;
   onPress?: () => void;
+  /** Spotting unused plans is a Pro feature. */
+  showUnused?: boolean;
 };
 
-export function SubscriptionRow({ subscription, onPress }: Props) {
+export function SubscriptionRow({ subscription, onPress, showUnused = false }: Props) {
   const { formatFromCurrency } = usePreferences();
   const dueIn = daysUntil(subscription.nextBillingDate);
   const dueLabel =
@@ -46,7 +48,7 @@ export function SubscriptionRow({ subscription, onPress }: Props) {
             {subscription.trialEndsInDays === 1 ? '' : 's'}
           </Text>
         ) : null}
-        {subscription.unusedDays && subscription.unusedDays >= 30 ? (
+        {showUnused && subscription.unusedDays && subscription.unusedDays >= 30 ? (
           <Text style={styles.ghost}>Unused · {subscription.unusedDays}d quiet</Text>
         ) : null}
       </View>

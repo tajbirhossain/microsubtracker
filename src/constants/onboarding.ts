@@ -135,20 +135,17 @@ export type PlanBenefit = {
 export type PlanTier = {
   id: 'plus' | 'pro';
   name: string;
-  priceLabel: string;
   tagline: string;
   badge?: string;
   accent: readonly [string, string];
   benefits: PlanBenefit[];
   cta: string;
-  billingNote: string;
 };
 
 export const PLANS: PlanTier[] = [
   {
     id: 'plus',
     name: 'Plus',
-    priceLabel: '$2.49/month',
     tagline: 'Clarity and reminders so renewals never catch you off guard',
     badge: 'Popular',
     accent: ['#1B3A6B', '#0A1528'],
@@ -182,18 +179,31 @@ export const PLANS: PlanTier[] = [
         title: 'Get a heads-up before you\'re charged',
         description: 'A push like “Netflix renews tomorrow — $15.49” so you can act first',
       },
+      {
+        id: 'cancel',
+        icon: '🚪',
+        perkLabel: 'Easier\ncancel steps',
+        title: 'Clear steps when you\'re ready to cancel',
+        description:
+          'Stop tracking in one tap and jump straight to the page where you cancel',
+      },
     ],
     cta: 'Get Plus',
-    billingNote: '$2.49/month. Cancel anytime.',
   },
   {
     id: 'pro',
     name: 'Pro',
-    priceLabel: '$4.99/month',
-    tagline: 'Extra help to find waste, cancel faster, and stay in control',
+    tagline: 'Extra help to find waste and stay in control',
     badge: 'Best value',
     accent: ['#3D2A6B', '#12081F'],
     benefits: [
+      {
+        id: 'everything-plus',
+        icon: '✅',
+        perkLabel: 'Everything\nin Plus',
+        title: 'Everything in Plus',
+        description: 'Spend totals, renewal and trial reminders, and easy cancelling',
+      },
       {
         id: 'receipt-scan',
         icon: '🧾',
@@ -210,14 +220,6 @@ export const PLANS: PlanTier[] = [
         description: 'Quiet plans you haven\'t touched still cost money — we\'ll surface them',
       },
       {
-        id: 'cancel',
-        icon: '🚪',
-        perkLabel: 'Easier\ncancel steps',
-        title: 'Clear steps when you\'re ready to cancel',
-        description:
-          'When a renewal is close, open a simple path to cancel without hunting around',
-      },
-      {
         id: 'currency',
         icon: '🌍',
         perkLabel: 'See spend\nin your currency',
@@ -226,6 +228,5 @@ export const PLANS: PlanTier[] = [
       },
     ],
     cta: 'Get Pro',
-    billingNote: '$4.99/month. Cancel anytime.',
   },
 ];

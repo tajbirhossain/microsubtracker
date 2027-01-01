@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CountryPickerModal } from '@/components/onboarding/CountryPickerModal';
 import { OnboardingShell } from '@/components/onboarding/OnboardingShell';
 import { PrimaryButton } from '@/components/onboarding/PrimaryButton';
+import { LEGAL_URLS } from '@/constants/legal';
 import { BRAND_NAME, OnboardingColors } from '@/constants/onboarding';
 import { useOnboarding } from '@/context/onboarding-context';
 
@@ -18,8 +19,22 @@ export default function CountryScreen() {
         <>
           <Text style={styles.legal}>
             By pressing “Agree and continue”, you have read and agreed to the{' '}
-            <Text style={styles.link}>{BRAND_NAME} Privacy Policy</Text> and the{' '}
-            <Text style={styles.link}>Terms of Service</Text>.
+            <Text
+              style={styles.link}
+              onPress={() => {
+                void Linking.openURL(LEGAL_URLS.privacy);
+              }}>
+              {BRAND_NAME} Privacy Policy
+            </Text>{' '}
+            and the{' '}
+            <Text
+              style={styles.link}
+              onPress={() => {
+                void Linking.openURL(LEGAL_URLS.terms);
+              }}>
+              Terms of Service
+            </Text>
+            .
           </Text>
           <PrimaryButton label="Accept and continue" onPress={() => router.push('/(onboarding)/name')} />
         </>

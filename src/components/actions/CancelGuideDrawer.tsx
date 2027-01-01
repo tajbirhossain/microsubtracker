@@ -248,17 +248,25 @@ export function CancelGuideDrawer({
                     </View>
                   ) : null}
 
-                  <Pressable
-                    style={[styles.primaryBtn, saving && styles.disabled]}
-                    disabled={saving}
-                    onPress={markCancelled}>
-                    <Text style={styles.primaryText}>
-                      {allDone ? 'I’ve cancelled it' : 'Mark as cancelled'}
-                    </Text>
-                  </Pressable>
-                  <Pressable style={styles.secondaryBtn} disabled={saving} onPress={keep}>
-                    <Text style={styles.secondaryText}>Keep this plan</Text>
-                  </Pressable>
+                  {subscription.status === 'cancelled' ? (
+                    <Pressable style={styles.primaryBtn} onPress={onClose}>
+                      <Text style={styles.primaryText}>Done</Text>
+                    </Pressable>
+                  ) : (
+                    <>
+                      <Pressable
+                        style={[styles.primaryBtn, saving && styles.disabled]}
+                        disabled={saving}
+                        onPress={markCancelled}>
+                        <Text style={styles.primaryText}>
+                          {allDone ? 'I’ve cancelled it' : 'Mark as cancelled'}
+                        </Text>
+                      </Pressable>
+                      <Pressable style={styles.secondaryBtn} disabled={saving} onPress={keep}>
+                        <Text style={styles.secondaryText}>Keep this plan</Text>
+                      </Pressable>
+                    </>
+                  )}
                 </>
               ) : null}
             </ScrollView>

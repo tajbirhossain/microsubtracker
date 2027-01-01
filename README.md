@@ -47,6 +47,25 @@ npm run android
 
 works too if you've got a device/emulator hooked up.
 
+## Google Play Billing
+
+Play Billing does **not** work in Expo Go. Use a development build:
+
+```bash
+npx expo run:android
+# or an EAS build / internal testing track
+```
+
+Set in `.env` (must match Play Console + backend):
+
+```env
+EXPO_PUBLIC_PLAY_PACKAGE_NAME=com.tajbirhossain.microsubtracker
+EXPO_PUBLIC_PLAY_PRODUCT_PLUS=plus_monthly
+EXPO_PUBLIC_PLAY_PRODUCT_PRO=pro_monthly
+```
+
+Paywall CTA opens the native Google Play purchase sheet, then confirms via `POST /billing/google/confirm`.
+
 ## Tests
 
 Honestly the app doesn't have a full Jest suite wired up yet. Lint is what we've got:

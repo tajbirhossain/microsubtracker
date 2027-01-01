@@ -249,6 +249,15 @@ function normalizeProviderKey(name: string, providerKey?: string | null): string
   return 'generic';
 }
 
+/** The service's own cancel page, when we know it. */
+export function getCancelPageUrl(subscription: {
+  name: string;
+  providerKey?: string | null;
+}): string | null {
+  const key = normalizeProviderKey(subscription.name, subscription.providerKey);
+  return GUIDE_LIBRARY[key]?.webCancelUrl ?? null;
+}
+
 function cloneGuide(guide: CancelGuide): CancelGuide {
   return {
     ...guide,

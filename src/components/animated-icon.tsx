@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     height: 128,
   },
   splashOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: BrandColors.cream,
     alignItems: 'center',
     justifyContent: 'center',

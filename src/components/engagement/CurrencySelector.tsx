@@ -7,15 +7,28 @@ import {
   type CurrencyCode,
 } from '@/constants/currency';
 import { DashboardColors } from '@/constants/dashboard';
+import { StatePanel } from '@/components/ui/StatePanel';
+import { useOnboarding } from '@/context/onboarding-context';
 import { usePreferences } from '@/context/preferences-context';
+import { useUpgrade } from '@/hooks/use-upgrade';
+import { hasProPlan } from '@/utils/billing';
 
 type Props = {
   monthlyTotalUsd: number;
   compact?: boolean;
   onCompactPress?: () => void;
+  /** Called before leaving for the plan screen, e.g. to close a sheet. */
+  onUpgrade?: () => void;
 };
 
-export function CurrencySelector({ monthlyTotalUsd, compact = false, onCompactPress }: Props) {
+export function CurrencySelector({
+  monthlyTotalUsd,
+  compact = false,
+  onCompactPress,
+  onUpgrade,
+}: Props) {
+  const { user } = useOnboarding();
+  const openUpgrade = useUpgrade();
   const {
     currencyCode,
     setCurrency,
@@ -54,6 +67,21 @@ export function CurrencySelector({ monthlyTotalUsd, compact = false, onCompactPr
         <Text style={styles.compactCode}>{currencyCode}</Text>
         <Text style={styles.compactCaret}>▾</Text>
       </Pressable>
+    );
+  }
+
+  if (!hasProPlan(user)) {
+    return (
+      <StatePanel
+        tone="accent"
+        title="See totals in your own currency"
+        body={`Totals are shown in ${currencyCode}. Choosing another currency is part of Pro.`}
+        ctaLabel="See Pro"
+        onCtaPress={() => {
+          onUpgrade?.();
+          openUpgrade();
+        }}
+      />
     );
   }
 
