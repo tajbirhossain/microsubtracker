@@ -53,7 +53,7 @@ Play Billing does **not** work in Expo Go. Use a development build:
 
 ```bash
 npx expo run:android
-# or an EAS build / internal testing track
+# or install from the Play internal testing track
 ```
 
 Set in `.env` (must match Play Console + backend):

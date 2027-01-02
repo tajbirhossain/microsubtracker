@@ -41,9 +41,8 @@ import {
 import {
   clearStoredPushToken,
   getOsNotificationPermission,
-  getStoredPushToken,
   requestOsNotificationPermission,
-  refreshExpoPushToken,
+  refreshPushToken,
   type NotificationPermissionStatus,
 } from '@/services/push-notifications';
 import { getOrCreateDeviceKey } from '@/services/session';
@@ -130,7 +129,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const status = await getOsNotificationPermission();
     setNotificationPermission(status);
     if (status === 'granted') {
-      const token = await refreshExpoPushToken();
+      const token = await refreshPushToken();
       if (token) await syncPushTokenWithBackend(token);
     }
     return status;
@@ -181,7 +180,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     (async () => {
-      const token = (await getStoredPushToken()) ?? (await refreshExpoPushToken());
+      const token = await refreshPushToken();
       if (!cancelled && token) await syncPushTokenWithBackend(token);
     })();
 

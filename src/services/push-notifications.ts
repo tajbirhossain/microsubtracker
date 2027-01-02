@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 
 export type NotificationPermissionStatus = 'unknown' | 'granted' | 'denied';
 
-const PUSH_TOKEN_KEY = 'mst.pushToken';
+const PUSH_TOKEN_KEY = 'mst.fcmToken.v1';
 
 type NotificationsNS = typeof import('expo-notifications');
 
@@ -71,12 +71,13 @@ async function ensureAndroidChannel(Notifications: NotificationsNS): Promise<voi
   });
 }
 
-function resolveProjectId(): string | undefined {
-  return (
-    Constants.easConfig?.projectId ??
-    Constants.expoConfig?.extra?.eas?.projectId ??
-    undefined
-  );
+/** This phone's Firebase token. Our server sends alerts to it directly. */
+async function fetchPushToken(Notifications: NotificationsNS): Promise<string | null> {
+  if (Platform.OS !== 'android') return null;
+  const { data } = await Notifications.getDevicePushTokenAsync();
+  const token = typeof data === 'string' ? data : null;
+  if (token) await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+  return token;
 }
 
 export async function getOsNotificationPermission(): Promise<NotificationPermissionStatus> {
@@ -122,19 +123,14 @@ export async function requestOsNotificationPermission(): Promise<{
   }
 
   try {
-    const projectId = resolveProjectId();
-    const tokenResult = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined
-    );
-    await AsyncStorage.setItem(PUSH_TOKEN_KEY, tokenResult.data);
-    return { status: 'granted', token: tokenResult.data };
+    return { status: 'granted', token: await fetchPushToken(Notifications) };
   } catch (error) {
-    console.warn('Failed to get Expo push token', error);
+    console.warn('Failed to get push token', error);
     return { status: 'granted', token: null };
   }
 }
 
-export async function refreshExpoPushToken(): Promise<string | null> {
+export async function refreshPushToken(): Promise<string | null> {
   if (isAndroidExpoGo()) {
     return getStoredPushToken();
   }
@@ -151,14 +147,9 @@ export async function refreshExpoPushToken(): Promise<string | null> {
 
   try {
     await ensureAndroidChannel(Notifications);
-    const projectId = resolveProjectId();
-    const tokenResult = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined
-    );
-    await AsyncStorage.setItem(PUSH_TOKEN_KEY, tokenResult.data);
-    return tokenResult.data;
+    return await fetchPushToken(Notifications);
   } catch (error) {
-    console.warn('Failed to refresh Expo push token', error);
+    console.warn('Failed to refresh push token', error);
     return getStoredPushToken();
   }
 }
